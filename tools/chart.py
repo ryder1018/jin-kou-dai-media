@@ -1,5 +1,6 @@
 """金口袋 看盤影片引擎。用法: python3 chart.py story.json cues.json narration.wav out.mp4   (加 --still 3.2,10 out_dir 只輸出畫面)
 story: {"symbol":"BTC / USDT","date":"12/29","source":"CoinMarketCap","data":{"4h":[[iso時間,開,高,低,收,量],...]},"series":{"4h":{"cvd_spot":[...]}},"lines":[...]}
+兩個幣: data 的鍵寫成 "BTC:4h" "ETH:4h"，lines 的 tf 用同樣寫法，並加 "coins":{"BTC":{"symbol":"BTC / USD","price":..,"chg24":..},"ETH":{...}}
 lines[k] 對應 cues[k]，欄位:
  sub 字幕(用 | 斷句，*字* 為黃色重點)   tf 週期(切換即換圖並清空畫線)   view {"from":-60,"to":10} 以最後一根為 0 的可視範圍   reveal true 開場K線逐根長出
  pane null|"macd"|"rsi"|"vol"(只限日線)|series 名稱   do [動作,...] 每個動作可加 "c":第幾個斷句開始(0起) 或 "at":0~1，"dur":秒
@@ -51,7 +52,7 @@ def ema(a,n):
     return np.array(o)
 class TF:
     def __init__(s,name,rows,ser):
-        s.name=name; s.t=[r[0] for r in rows]; A=np.array([[float(x) for x in r[1:6]] for r in rows]); s.o,s.h,s.l,s.c,s.v=A.T; s.n=len(A); s.ser=dict(ser or {})
+        s.key=name; s.coin,s.name=name.split(':') if ':' in name else ('',name); s.t=[r[0] for r in rows]; A=np.array([[float(x) for x in r[1:6]] for r in rows]); s.o,s.h,s.l,s.c,s.v=A.T; s.n=len(A); s.ser=dict(ser or {})
         m=ema(s.c,12)-ema(s.c,26); g=ema(m,9); s.macd=(m,g,m-g); d=np.diff(s.c,prepend=s.c[0]); u=ema(np.maximum(d,0),27); w=ema(np.maximum(-d,0),27); s.rsi=100-100/(1+u/np.maximum(w,1e-9))
         s.ix={t[:16]:i for i,t in enumerate(s.t)}
     def i(s,v):
@@ -68,7 +69,7 @@ def build(story,cues):
         sp=[x for x in re.split('[，。？！、；]',q['text']) if x]; wt=[len(x) for x in (sp if len(sp)==len(parts) else [p.replace('*','') for p in parts])]; cum=np.concatenate([[0],np.cumsum(wt)])/sum(wt); T=[s+(e-s)*u for u in cum]
         nx=cues[k+1]['start'] if k+1<len(cues) else end-.3
         for j,p in enumerate(parts): subs.append((T[j],T[j+1] if j+1<len(parts) else nx,p))
-        if L.get('tf') and (not segs or segs[-1]['tf'].name!=L['tf']): segs.append(dict(tf=tfs[L['tf']],t0=0 if not segs else s-.08,views=[],obj=[],pane=[(-9,None)],cur=[],reveal=None))
+        if L.get('tf') and (not segs or segs[-1]['tf'].key!=L['tf']): segs.append(dict(tf=tfs[L['tf']],t0=0 if not segs else s-.08,views=[],obj=[],pane=[(-9,None)],cur=[],reveal=None))
         g=segs[-1]; tf=g['tf']
         if L.get('reveal'): g['reveal']=(s,e)
         if 'pane' in L: 
@@ -110,7 +111,7 @@ def cursor(K,t):
             d=min(b-a,.42) if p!=q and b-a>1.7 else b-a; u=E_((t-(b-d))/max(d,1e-3)); return (p[0]+(q[0]-p[0])*u,p[1]+(q[1]-p[1])*u)
     return K[-1][1]
 def frame(story,segs,subs,end,t):
-    g=[x for x in segs if x['t0']<=t+1e-6][-1]; tf=g['tf']; F=np.empty((H,W,3),np.uint8); F[:]=BG
+    g=[x for x in segs if x['t0']<=t+1e-6][-1]; tf=g['tf']; story={**story,**story.get('coins',{}).get(tf.coin,{})}; F=np.empty((H,W,3),np.uint8); F[:]=BG
     V=g['views']; val=np.array(V[0][1],float); k0=V[0][0]
     for ts,tg,_ in V[1:]:
         if t>=ts: val=val+(np.array(tg)-val)*E_((t-ts)/.85); k0=ts
