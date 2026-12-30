@@ -35,7 +35,11 @@ def finish(o):
         if v and s is None: s=j
         if not v and s is not None: R.append((s,j)); s=None
     n=len(q); T=[x for x in R if x[1]-x[0]>=22 and .18<(n-x[1])*w/22050<1.15 and x[0]>n*.3]
-    if T: a,b=max(T,key=lambda x:x[1]-x[0]); o=o[:min((a+b)//2,a+22)*w].copy(); ok=True
+    if T:
+        a,b=max(T,key=lambda x:x[1]-x[0])
+        for c,d in R:   # 停頓前若還有極短的殘音(多念詞的開頭)，改從殘音前剪
+            if a-26<=d<a and d-c>=8: b=d; a=c; break
+        o=o[:min((a+b)//2,a+22)*w].copy(); ok=True
     else: ok=False
     keep=[]; p=0; lim=int(.17*22050/w)
     for a,b in R:
@@ -61,9 +65,9 @@ print('ready',round(time.time()-t0),'s',len(L),'lines',flush=True); cues=[]; pos
 for i,(x,b) in enumerate(zip(L,N)):
     p=f'{OUT}/{i:03d}.wav'; h=p+'.txt'; units=len(re.findall(r'[\u4e00-\u9fff]',x))+.8*len(re.findall(r'[A-Za-z0-9]',x))
     if not(os.path.exists(h) and open(h,encoding='utf8').read()==x):
-        t=time.time(); best=None
+        t=time.time(); best=None; SEED=int(open(p+'.seed').read()) if os.path.exists(p+'.seed') else 7
         for k in range(4):
-            torch.manual_seed(7+k); inp={a:(c.clone() if torch.is_tensor(c) else c) for a,c in base.items()}; inp['text'],inp['text_len']=f._extract_text_token(b)
+            torch.manual_seed(SEED+k); inp={a:(c.clone() if torch.is_tensor(c) else c) for a,c in base.items()}; inp['text'],inp['text_len']=f._extract_text_token(b)
             o=m.inference(**inp)['tts_speech'][0].numpy(); o,ok=finish(o); r=len(o)/22050/max(units,3)
             sc=abs(r-.23)+(0 if ok else 1)
             if best is None or sc<best[2]: best=(r,o,sc)
